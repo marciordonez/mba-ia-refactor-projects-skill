@@ -1,4 +1,44 @@
-# Criação de Skills — Refatoração Arquitetural Automatizada
+# Desafio 03 — Skill `refactor-arch`
+
+Skill do Claude Code que analisa, audita e refatora projetos legados para o padrão MVC, independente
+da stack. A skill fica em `.claude/skills/refactor-arch/` dentro de cada um dos 3 projetos.
+
+---
+
+## A) Análise Manual
+
+> Tenho conhecimento básico de Python (venho do C#). Fiz esta análise lendo o código com o Claude
+> Code como tutor: ele explicou os trechos que eu não conhecia, e eu validei cada problema no código
+> antes de registrá-lo.
+
+### Projeto 1 — code-smells-project (Python/Flask — API de E-commerce)
+
+| # | Severidade | Problema | Local | Justificativa |
+|---|---|---|---|---|
+| 1 | CRITICAL | Chave secreta escrita no código | `app.py:7` | A `SECRET_KEY` está fixa no código-fonte. Qualquer pessoa com acesso ao repositório vê a chave, e ela não pode ser trocada por ambiente. Deveria vir de uma variável de ambiente. |
+| 2 | CRITICAL | Rotas administrativas sem proteção | `app.py:47-78` | `POST /admin/reset-db` apaga todas as tabelas (os `DELETE` sem `WHERE` são de propósito) e `POST /admin/query` executa qualquer SQL enviado no corpo da requisição. As duas estão abertas para qualquer pessoa, sem login. |
+| 3 | CRITICAL | SQL Injection | `models.py:28, 47-50, 57-61, 109-111` | O SQL é montado juntando textos com `+` e as aspas são colocadas manualmente. Um produto chamado `Pão d'água` já quebra a query, e no login o e-mail `' OR '1'='1` permite entrar sem senha. O correto é usar parâmetros (`?`), como os `@parametros` do C#. |
+| 4 | CRITICAL | Senha dos usuários devolvida pela API | `models.py:72-103` | As consultas usam `SELECT *` e montam a resposta com o campo `senha`. Assim, `GET /usuarios` mostra a senha de todos os usuários para quem chamar. |
+| 5 | HIGH | API sem autenticação | `controllers.py:167-186` (login) e todas as rotas | O `/login` confere a senha, mas não devolve nenhum token, e nenhuma rota verifica quem está chamando. Qualquer pessoa lista usuários, altera status de pedidos e vê o relatório de vendas. |
+| 6 | MEDIUM | Validação duplicada e inconsistente | `controllers.py:28-54` e `72-90` | As mesmas validações foram copiadas em `criar_produto` e `atualizar_produto`, e as cópias já divergiram: a atualização aceita nome com 1 letra e categoria inexistente, que o cadastro bloqueia. |
+| 7 | MEDIUM | Consultas N+1 (consulta dentro de loop) | `models.py:171-201` e `203-233` | Para cada pedido é feita uma consulta dos itens e, para cada item, outra do produto. Com 100 pedidos de 3 itens, são 401 consultas para uma única requisição. Um `JOIN` resolveria com 1. A função ainda está duplicada. |
+| 8 | MEDIUM | Erro interno enviado ao cliente e `try/except` repetido | `controllers.py:218-220` (e todas as funções) | Cada função repete o mesmo `except Exception` e devolve `str(e)` (o equivalente ao `e.Message` do C#) na resposta, expondo detalhes internos como nomes de tabelas. Deveria haver um tratamento de erro central que registra o detalhe no log e devolve só "Erro interno". |
+| 9 | LOW | Lista de categorias solta no controller | `controllers.py:52` | A regra "quais categorias existem" fica escondida dentro da função. Se outra parte do sistema precisar dela, a lista será copiada e as cópias vão divergir. Deveria ser uma constante central. |
+| 10 | LOW | `print` usado como log | `controllers.py:8, 57, 219` (e outros) | O `print` não tem data/hora nem nível (informação/erro), mistura mensagens de sucesso com erros e se perde quando o terminal fecha. Deveria usar o módulo `logging` (como o `ILogger` no C#). |
+
+**Resumo:** CRITICAL: 4 | HIGH: 1 | MEDIUM: 3 | LOW: 2 — total de 10 problemas.
+
+### Projeto 2 — ecommerce-api-legacy (Node.js/Express — LMS API com checkout)
+
+_Em andamento._
+
+### Projeto 3 — task-manager-api (Python/Flask — API de Task Manager)
+
+_Em andamento._
+
+---
+
+## Enunciado do desafio
 
 Ao longo do curso você aprendeu o que são Skills e como elas permitem que um agente de IA atue como um especialista em tarefas específicas. Agora imagine o seguinte cenário: você herdou 3 projetos legados com problemas de arquitetura, segurança e qualidade de código. Revisar e corrigir tudo manualmente levaria dias.
 
