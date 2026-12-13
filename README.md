@@ -45,7 +45,33 @@ da stack. A skill fica em `.claude/skills/refactor-arch/` dentro de cada um dos 
 
 ### Projeto 3 — task-manager-api (Python/Flask — API de Task Manager)
 
-_Em andamento._
+Este projeto já tem alguma separação em pastas (`models/`, `routes/`, `services/`, `utils/`), mas os
+problemas continuam presentes: a organização em pastas não garante que cada camada faça só o seu
+papel.
+
+| # | Severidade | Problema | Local | Justificativa |
+|---|---|---|---|---|
+| 1 | CRITICAL | Senha (hash) exposta nas respostas da API | `models/user.py:21` | O `to_dict()` do usuário inclui o campo `password`, e esse método é usado no login, no cadastro e em `GET /users/<id>`. Qualquer pessoa que faça login recebe o hash da própria senha, e quem consulta usuários recebe o dos outros. |
+| 2 | CRITICAL | Senha guardada com MD5 sem salt | `models/user.py:29, 32` | O MD5 gera sempre o mesmo resultado para a mesma senha: usuários com senhas iguais ficam com hashes iguais, existem tabelas prontas na internet e o algoritmo é rápido de quebrar. O hash `81dc9bdb...` que a API devolve no login é o MD5 de `1234` e se descobre numa busca no Google. Deveria usar `generate_password_hash` do Werkzeug (scrypt com salt), como o `PasswordHasher` no C#. |
+| 3 | MEDIUM | Regra de "tarefa atrasada" duplicada | `routes/task_routes.py:30-39` (e cópias em `user_routes.py` e `report_routes.py`) | O cálculo de `overdue` é feito com 3 `if` aninhados e copiado em várias rotas, embora o model `Task` já tenha o método `is_overdue()` com a mesma regra. Uma mudança na regra exige alterar todas as cópias, e é fácil esquecer uma. |
+| 4 | MEDIUM | Consultas N+1 na listagem de tarefas | `routes/task_routes.py:41-57` | Dentro do `for` que percorre as tarefas, o código busca o usuário e a categoria de cada uma no banco. Com 100 tarefas, `GET /tasks` faz 201 consultas, quando uma só com `JOIN` (`joinedload`, o `.Include()` do Entity Framework) resolveria. |
+| 5 | LOW | Imports de módulos não usados | `routes/task_routes.py:7`, `app.py:7` | `json`, `os`, `sys` e `time` são importados e nunca usados. Poluem o arquivo e confundem quem lê, que procura onde eles são usados. Deveriam ser removidos (como os `using` acinzentados no C#). |
+| 6 | LOW | Dependências declaradas e não usadas | `requirements.txt` | `marshmallow`, `requests` e `python-dotenv` são instalados, mas nenhum arquivo os importa. Aumentam o tempo de instalação e a superfície de vulnerabilidades sem trazer benefício (como pacotes NuGet referenciados e não usados). |
+
+**Resumo:** CRITICAL: 2 | HIGH: 0 | MEDIUM: 2 | LOW: 2 — total de 6 problemas.
+
+### Resumo geral da análise manual
+
+| Projeto | CRITICAL | HIGH | MEDIUM | LOW | Total |
+|---|---|---|---|---|---|
+| code-smells-project | 4 | 1 | 3 | 2 | 10 |
+| ecommerce-api-legacy | 3 | 1 | 2 | 2 | 8 |
+| task-manager-api | 2 | 0 | 2 | 2 | 6 |
+| **Total** | **9** | **2** | **7** | **6** | **24** |
+
+Problemas que se repetiram nos 3 projetos e que, por isso, a skill precisa detectar em qualquer stack:
+senhas e segredos tratados de forma insegura, consultas N+1 (consulta ao banco dentro de loop) e
+código duplicado ou morto.
 
 ---
 
