@@ -30,7 +30,18 @@ da stack. A skill fica em `.claude/skills/refactor-arch/` dentro de cada um dos 
 
 ### Projeto 2 — ecommerce-api-legacy (Node.js/Express — LMS API com checkout)
 
-_Em andamento._
+| # | Severidade | Problema | Local | Justificativa |
+|---|---|---|---|---|
+| 1 | CRITICAL | Credenciais escritas no código | `src/utils.js:1-7` | A senha do banco de produção, a chave real do gateway de pagamento (`pk_live`) e o usuário SMTP estão fixos no código e são exportados para o sistema todo. Quem tiver acesso ao repositório pode usar a chave para movimentar pagamentos. Deveriam vir de variáveis de ambiente (como o `appsettings`/User Secrets no C#). |
+| 2 | CRITICAL | Cartão de crédito e chave do gateway gravados no log | `src/AppManager.js:45` | Em toda compra, o log recebe o número completo do cartão e a chave de produção do gateway. Quem tiver acesso aos logs obtém dados financeiros dos clientes, o que viola PCI-DSS e LGPD. O cartão deveria aparecer mascarado (`final 4444`) e a chave nunca deveria ser logada. |
+| 3 | CRITICAL | Senha "criptografada" com Base64 | `src/utils.js:17-23`, `src/AppManager.js:68` | A função `badCrypto` converte a senha para Base64 (que é reversível), pega só os 2 primeiros caracteres e os repete até formar 10 letras. O "hash" depende apenas do começo da senha: `senhaforte` e `sapato` geram o mesmo valor (`c2c2c2c2c2`). O loop de 10.000 voltas não acrescenta segurança nenhuma, e, sem senha informada, o sistema usa `123456`. Deveria usar um hash de senha com salt (scrypt/bcrypt). |
+| 4 | HIGH | Rotas administrativas sem autenticação | `src/AppManager.js:80, 131` | O relatório financeiro (`GET /api/admin/financial-report`) expõe nomes de alunos e valores pagos, e `DELETE /api/users/:id` apaga qualquer usuário. Nenhuma das duas verifica quem está chamando (no C#, seria um controller sem `[Authorize]`). |
+| 5 | MEDIUM | Validação de entrada ausente no checkout | `src/AppManager.js:35` | Só verifica se os campos existem, e a senha nem entra na verificação. Não há tamanho mínimo de senha (`"123"` é aceito) nem validação de formato de e-mail e cartão. No C#, seria um DTO sem `[Required]`, `[MinLength]` ou `[EmailAddress]`. |
+| 6 | MEDIUM | Consultas N+1 no relatório financeiro | `src/AppManager.js:83-106` | Há um `forEach` dentro de outro, com consultas ao banco em cada volta: para cada curso são buscadas as matrículas e, para cada matrícula, o aluno e o pagamento. Com 10 cursos de 50 alunos, são 1.011 consultas para gerar um relatório. Um único `JOIN` resolveria. |
+| 7 | LOW | `console.log` usado como log | `src/utils.js:13`, `src/AppManager.js:45` | Não tem nível nem data/hora (o `[LOG]` é escrito à mão no texto), e as mensagens se perdem quando o terminal fecha. Deveria usar um logger com níveis (como o `ILogger` no C#). |
+| 8 | LOW | Código morto (`totalRevenue`) | `src/utils.js:10, 25`, `src/AppManager.js:2` | A variável é declarada, exportada e importada, mas nunca é usada nem atualizada (o relatório calcula a receita por conta própria). Como é um número exportado por valor, nem funcionaria se fosse atualizada. Só confunde quem lê e deveria ser removida. |
+
+**Resumo:** CRITICAL: 3 | HIGH: 1 | MEDIUM: 2 | LOW: 2 — total de 8 problemas.
 
 ### Projeto 3 — task-manager-api (Python/Flask — API de Task Manager)
 
